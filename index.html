@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>КТ11 Web Workers и Notifications</title>
+<style>
+    body {font-family: Arial; margin: 40px; background: #f0f0f0;}
+    h1 {text-align: center; color: #333;}
+    .box {
+        background: white;
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 30px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    button {
+        padding: 10px 15px;
+        margin: 5px;
+        background: #007bff;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+    }
+    button:hover {background: #0056b3;}
+    button:disabled {background: #aaa;}
+    canvas {border: 2px solid #333; background: #fff; border-radius: 8px;}
+    #workerLog {margin-top: 10px; font-family: monospace; background: #f8f8f8; padding: 10px; border-radius: 6px; max-height: 200px; overflow-y: auto;}
+    .msg {padding: 10px; margin: 10px 0; border-radius: 5px;}
+    .ok {background: #d4edda; color: #155724;}
+    .err {background: #f8d7da; color: #721c24;}
+</style>
+</head>
+<body>
+
+<h1>КТ №11: Web Workers, Notifications, Canvas</h1>
+
+<div class="box">
+    <h2>Навигация по истории</h2>
+    <button onclick="history.back()">Назад</button>
+    <button onclick="history.forward()">Вперёд</button>
+    <nav style="margin-top:15px;">
+        <a href="#section1">Секция 1</a> |
+        <a href="#section2">Секция 2</a> |
+        <a href="#section3">Секция 3</a>
+    </nav>
+</div>
+
+<div class="box">
+    <h2>Canvas анимация</h2>
+    <canvas id="canvas" width="600" height="300"></canvas>
+    <div>
+        <button id="startAnim">Старт</button>
+        <button id="stopAnim">Стоп</button>
+    </div>
+</div>
+
+<div class="box">
+    <h2>Web Worker</h2>
+    <p>Число для старта:</p>
+    <input type="number" id="numInput" value="1" min="1">
+    <button id="startWorker">Запустить</button>
+    <button id="stopWorker">Остановить</button>
+    <button id="notifyBtn" disabled>Уведомление</button>
+    
+    <div id="workerLog"></div>
+</div>
+
+<div id="log"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let animId = null;
+let x = 50, y = 150, dx = 3, dy = 2;
+
+function animate() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#007bff';
+    ctx.fillRect(x, y, 50, 50);
+    x += dx;
+    y += dy;
+    if (x <= 0 || x >= canvas.width - 50) dx *= -1;
+    if (y <= 0 || y >= canvas.height - 50) dy *= -1;
+    animId = requestAnimationFrame(animate); // плавная анимация
+}
+
+document.getElementById('startAnim').onclick = () => {
+    if (!animId) animate();
+};
+document.getElementById('stopAnim').onclick = () => {
+    if (animId) {
+        cancelAnimationFrame(animId);
+        animId = null;
+    }
+};
+
+let worker = null;
+const logDiv = document.getElementById('workerLog');
+
+document.getElementById('startWorker').onclick = () => {
+    if (worker) return;
+
+    const num = parseInt(document.getElementById('numInput').value);
+    if (isNaN(num) || num < 1) return;
+
+    // Воркер через Blob 
+    const workerCode = `
+        let result = ${num};
+        const interval = setInterval(() => {
+            result *= 2;
+            self.postMessage(result);
+            if (result >= 32) {
+                clearInterval(interval);
+                self.postMessage('finished');
+            }
+        }, 1000);
+        
+        self.onmessage = (e) => {
+            if (e.data === 'stop') {
+                clearInterval(interval);
+                self.postMessage('stopped');
+                self.close();
+            }
+        };
+    `;
+
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    worker = new Worker(URL.createObjectURL(blob));
+
+    worker.onmessage = (e) => {
+        if (e.data === 'finished') {
+            logDiv.innerHTML += `<p>Завершено: 32</p>`;
+            worker = null;
+            document.getElementById('notifyBtn').disabled = false;
+        } else if (e.data === 'stopped') {
+            logDiv.innerHTML += `<p>Остановлен</p>`;
+            worker = null;
+        } else {
+            logDiv.innerHTML += `<p>Результат: ${e.data}</p>`;
+        }
+        logDiv.scrollTop = logDiv.scrollHeight;
+    };
+};
+
+document.getElementById('stopWorker').onclick = () => {
+    if (worker) {
+        worker.postMessage('stop');
+        worker = null;
+    }
+};
+
+document.getElementById('notifyBtn').onclick = async () => {
+    if (!("Notification" in window)) return;
+
+    if (Notification.permission === "granted") {
+        showNotif();
+    } else if (Notification.permission !== "denied") {
+        const perm = await Notification.requestPermission();
+        if (perm === "granted") showNotif();
+    }
+};
+
+function showNotif() {
+    new Notification("Готово!", {
+        body: "Вычисления завершены",
+        icon: "https://via.placeholder.com/64"
+    });
+    document.getElementById('notifyBtn').disabled = true;
+}
+
+animate();
+</script>
+
+</body>
+</html>
